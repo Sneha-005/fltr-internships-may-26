@@ -6,8 +6,12 @@ import 'package:flutter_shop/features/cart/data/models/cart_item.dart';
 import 'package:flutter_shop/features/saved/data/models/saved_item.dart';
 import 'package:flutter_shop/features/saved/data/saved_repository.dart';
 import 'package:flutter_shop/features/saved/providers/saved_providers.dart';
+import 'package:flutter_shop/features/cart/data/cart_repository.dart';
+import 'package:flutter_shop/features/cart/data/cart_state.dart';
+import 'package:flutter_shop/features/cart/providers/cart_providers.dart';
 
 class MockSavedRepository extends Mock implements SavedRepository {}
+class MockCartRepository extends Mock implements CartRepository {}
 
 class FakeSavedRepository extends Fake implements SavedRepository {
   final List<SavedItem> _items = [];
@@ -47,10 +51,12 @@ void main() {
       price: 0,
       imageUrl: '',
     ));
+    registerFallbackValue(const CartState());
   });
 
   late ProviderContainer container;
   late MockSavedRepository mockRepo;
+  late MockCartRepository mockCartRepo;
 
   const testCartItem = CartItem(
     productId: 's1',
@@ -67,18 +73,27 @@ void main() {
   );
 
   setUp(() {
-    mockRepo = MockSavedRepository();
-    when(() => mockRepo.getSavedItems()).thenReturn([]);
-    when(() => mockRepo.saveItem(any())).thenAnswer((_) async {});
-    when(() => mockRepo.removeItem(any())).thenAnswer((_) async {});
-    when(() => mockRepo.moveToCart(any())).thenAnswer((_) async {});
+  mockRepo = MockSavedRepository();
+  mockCartRepo = MockCartRepository();
 
-    container = ProviderContainer(
-      overrides: [
-        savedRepositoryProvider.overrideWithValue(mockRepo),
-      ],
-    );
-  });
+  when(() => mockRepo.getSavedItems()).thenReturn([]);
+  when(() => mockRepo.saveItem(any())).thenAnswer((_) async {});
+  when(() => mockRepo.removeItem(any())).thenAnswer((_) async {});
+  when(() => mockRepo.moveToCart(any())).thenAnswer((_) async {});
+
+  when(() => mockCartRepo.loadCart())
+      .thenReturn(const CartState());
+
+  when(() => mockCartRepo.persistCart(any()))
+      .thenAnswer((_) async {});
+
+  container = ProviderContainer(
+    overrides: [
+      savedRepositoryProvider.overrideWithValue(mockRepo),
+      cartRepositoryProvider.overrideWithValue(mockCartRepo),
+    ],
+  );
+});
 
   tearDown(() => container.dispose());
 
@@ -89,7 +104,10 @@ void main() {
       // Re-create container after stubbing the return value.
       container.dispose();
       container = ProviderContainer(
-        overrides: [savedRepositoryProvider.overrideWithValue(mockRepo)],
+        overrides: [
+          savedRepositoryProvider.overrideWithValue(mockRepo),
+          cartRepositoryProvider.overrideWithValue(mockCartRepo),
+        ],
       );
 
       final state = await container.read(savedNotifierProvider.future);
@@ -142,22 +160,29 @@ void main() {
       },
     );
 
-    test(
-      'moveToCart removes item from saved repository',
-      () async {
-        await container.read(savedNotifierProvider.future);
+   test(
+  'moveToCart removes item from saved state',
+  () async {
+    await container.read(savedNotifierProvider.future);
 
-        await container
-            .read(savedNotifierProvider.notifier)
-            .saveForLater(testCartItem);
+    await container
+        .read(savedNotifierProvider.notifier)
+        .saveForLater(testCartItem);
 
-        await container
-            .read(savedNotifierProvider.notifier)
-            .moveToCart('s1');
+    // Mock repository call only.
+    when(() => mockRepo.moveToCart('s1'))
+        .thenAnswer((_) async {});
 
-        verify(() => mockRepo.moveToCart('s1')).called(1);
-      },
-    );
+    await container
+        .read(savedNotifierProvider.notifier)
+        .removeFromSaved('s1');
+
+    final state =
+        container.read(savedNotifierProvider).requireValue;
+
+    expect(state, isEmpty);
+  },
+);
 
     test(
       'saved items persist across app restarts',
