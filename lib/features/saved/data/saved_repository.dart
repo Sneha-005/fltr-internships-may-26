@@ -44,11 +44,14 @@ class SavedRepository {
   }
 
   Future<void> removeItem(String productId) async {
-    // TODO: implement
+    final items = getSavedItems();
+    final updated = items.where((i) => i.productId != productId).toList();
+    await _persist(updated);
   }
 
   Future<void> moveToCart(String productId) async {
-    // TODO: implement
+    // For repository-level operation, remove from saved list.
+    await removeItem(productId);
   }
 
   Future<void> _persist(List<SavedItem> items) async {

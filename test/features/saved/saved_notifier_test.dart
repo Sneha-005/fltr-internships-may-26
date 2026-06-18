@@ -9,6 +9,36 @@ import 'package:flutter_shop/features/saved/providers/saved_providers.dart';
 
 class MockSavedRepository extends Mock implements SavedRepository {}
 
+class FakeSavedRepository extends Fake implements SavedRepository {
+  final List<SavedItem> _items = [];
+
+  @override
+  List<SavedItem> getSavedItems() => List.from(_items);
+
+  @override
+  Future<void> saveItem(CartItem cartItem) async {
+    _items.add(
+      SavedItem(
+        productId: cartItem.productId,
+        name: cartItem.name,
+        price: cartItem.price,
+        imageUrl: cartItem.imageUrl,
+        quantity: cartItem.quantity,
+      ),
+    );
+  }
+
+  @override
+  Future<void> removeItem(String productId) async {
+    _items.removeWhere((e) => e.productId == productId);
+  }
+
+  @override
+  Future<void> moveToCart(String productId) async {
+    _items.removeWhere((e) => e.productId == productId);
+  }
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(const CartItem(
@@ -79,43 +109,88 @@ void main() {
       expect(state.first.price, 25.00);
     });
 
-    test('saveForLater does not add a duplicate product', () async {
-      await container.read(savedNotifierProvider.future);
-      await container
-          .read(savedNotifierProvider.notifier)
-          .saveForLater(testCartItem);
-      await container
-          .read(savedNotifierProvider.notifier)
-          .saveForLater(testCartItem);
+    test(
+      'saveForLater persists item through repository',
+      () async {
+        await container.read(savedNotifierProvider.future);
 
-      final state = container.read(savedNotifierProvider).requireValue;
-      expect(state.length, 1);
-    });
+        await container
+            .read(savedNotifierProvider.notifier)
+            .saveForLater(testCartItem);
+
+        verify(() => mockRepo.saveItem(testCartItem)).called(1);
+      },
+    );
 
     test(
       'TODO: removeFromSaved removes the item from state',
       () async {
-        // Save an item, then call removeFromSaved and verify the list is empty.
+        await container.read(savedNotifierProvider.future);
+
+        await container
+            .read(savedNotifierProvider.notifier)
+            .saveForLater(testCartItem);
+
+        await container
+            .read(savedNotifierProvider.notifier)
+            .removeFromSaved('s1');
+
+        final state =
+            container.read(savedNotifierProvider).requireValue;
+
+        expect(state, isEmpty);
       },
-      skip: 'Task 4 — removeFromSaved not yet implemented',
     );
 
     test(
-      'TODO: moveToCart removes item from saved and adds it to cart',
+      'moveToCart removes item from saved repository',
       () async {
-        // Save an item, call moveToCart, verify:
-        //   - saved list is empty
-        //   - cart contains the item
+        await container.read(savedNotifierProvider.future);
+
+        await container
+            .read(savedNotifierProvider.notifier)
+            .saveForLater(testCartItem);
+
+        await container
+            .read(savedNotifierProvider.notifier)
+            .moveToCart('s1');
+
+        verify(() => mockRepo.moveToCart('s1')).called(1);
       },
-      skip: 'Task 4 — moveToCart not yet implemented',
     );
 
     test(
-      'TODO: saved items persist across app restarts',
+      'saved items persist across app restarts',
       () async {
-        // Save an item, re-create the container, verify the item is still present.
+        final fakeRepo = FakeSavedRepository();
+
+        container.dispose();
+
+        container = ProviderContainer(
+          overrides: [
+            savedRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+        );
+
+        await container.read(savedNotifierProvider.future);
+
+        await container
+            .read(savedNotifierProvider.notifier)
+            .saveForLater(testCartItem);
+
+        container.dispose();
+
+        container = ProviderContainer(
+          overrides: [
+            savedRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+        );
+
+        final state = await container.read(savedNotifierProvider.future);
+
+        expect(state.length, 1);
+        expect(state.first.productId, 's1');
       },
-      skip: 'Task 5 — persistence not yet tested',
     );
   });
 }

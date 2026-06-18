@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/saved_item.dart';
+import '../../providers/saved_providers.dart';
+import '../../../cart/data/models/cart_item.dart';
 
 class SavedItemTile extends ConsumerWidget {
   final SavedItem item;
@@ -20,8 +22,8 @@ class SavedItemTile extends ConsumerWidget {
           child: Image.network(
             item.imageUrl,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) =>
-                const ColoredBox(color: Color(0xFFE0E0E0)),
+            errorBuilder:
+                (_, __, ___) => const ColoredBox(color: Color(0xFFE0E0E0)),
           ),
         ),
       ),
@@ -33,13 +35,29 @@ class SavedItemTile extends ConsumerWidget {
       ),
       subtitle: Text(
         '\$${item.price.toStringAsFixed(2)}',
-        style: Theme.of(context)
-            .textTheme
-            .bodySmall
-            ?.copyWith(color: Colors.green[700]),
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: Colors.green[700]),
       ),
-      // TODO: add action buttons
-      trailing: const SizedBox.shrink(),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed:
+                () => ref
+                    .read(savedNotifierProvider.notifier)
+                    .removeFromSaved(item.productId),
+          ),
+          IconButton(
+            icon: const Icon(Icons.shopping_cart_outlined),
+            onPressed:
+                () => ref
+                    .read(savedNotifierProvider.notifier)
+                    .moveToCart(item.productId),
+          ),
+        ],
+      ),
     );
   }
 }

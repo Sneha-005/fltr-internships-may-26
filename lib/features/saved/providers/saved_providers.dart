@@ -36,10 +36,31 @@ class SavedNotifier extends AsyncNotifier<List<SavedItem>> {
   }
 
   Future<void> removeFromSaved(String productId) async {
-    // TODO: implement
+    final current = state.valueOrNull ?? [];
+    final updated = current.where((i) => i.productId != productId).toList();
+    await _savedRepository.removeItem(productId);
+    state = AsyncData(updated);
   }
 
   Future<void> moveToCart(String productId) async {
-    // TODO: implement
+    final current = state.valueOrNull ?? [];
+    final item = current.firstWhere((i) => i.productId == productId);
+
+    // remove from saved repo
+    await _savedRepository.moveToCart(productId);
+
+    // remove from local state
+    final updated = current.where((i) => i.productId != productId).toList();
+    state = AsyncData(updated);
+
+    // add to cart
+    final cartItem = CartItem(
+      productId: item.productId,
+      name: item.name,
+      price: item.price,
+      imageUrl: item.imageUrl,
+      quantity: item.quantity,
+    );
+    await ref.read(cartNotifierProvider.notifier).addItem(cartItem);
   }
 }

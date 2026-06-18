@@ -4,11 +4,15 @@ import '../data/cart_repository.dart';
 import '../data/cart_state.dart';
 import '../data/models/cart_item.dart';
 
-final cartNotifierProvider =
-    AsyncNotifierProvider<CartNotifier, CartState>(CartNotifier.new);
+final cartNotifierProvider = AsyncNotifierProvider<CartNotifier, CartState>(
+  CartNotifier.new,
+);
 
 class CartNotifier extends AsyncNotifier<CartState> {
   late CartRepository _cartRepository;
+  // Serializes mutations to avoid race conditions when multiple callers
+  // invoke mutating methods in rapid succession.
+  Future<void> _pending = Future.value();
 
   @override
   Future<CartState> build() async {
@@ -17,73 +21,107 @@ class CartNotifier extends AsyncNotifier<CartState> {
   }
 
   Future<void> addItem(CartItem item) async {
-    final current = state.requireValue;
-    final existingIndex =
-        current.items.indexWhere((i) => i.productId == item.productId);
-
-    final CartState next;
-    if (existingIndex >= 0) {
-      final updatedItems = [...current.items];
-      updatedItems[existingIndex] = updatedItems[existingIndex]
-          .copyWith(quantity: updatedItems[existingIndex].quantity + 1);
-      next = current.copyWith(
-        items: updatedItems,
-        total: current.total + item.price,
+    _pending = _pending.then((_) async {
+      final current = state.requireValue;
+      final existingIndex = current.items.indexWhere(
+        (i) => i.productId == item.productId,
       );
-    } else {
-      next = current.copyWith(
-        items: [...current.items, item],
-        total: current.total + item.price,
-      );
-    }
 
-    state = AsyncData(next);
-    await _cartRepository.persistCart(next);
+      final List<CartItem> updatedItems;
+      if (existingIndex >= 0) {
+        updatedItems = [...current.items];
+        updatedItems[existingIndex] = updatedItems[existingIndex].copyWith(
+          quantity: updatedItems[existingIndex].quantity + 1,
+        );
+      } else {
+        updatedItems = [...current.items, item];
+      }
+
+      final nextTotal = updatedItems.fold<double>(
+        0.0,
+        (s, i) => s + i.price * i.quantity,
+      );
+      final next = current.copyWith(items: updatedItems, total: nextTotal);
+
+      state = AsyncData(next);
+      await _cartRepository.persistCart(next);
+    });
+    await _pending;
   }
 
   Future<void> removeItem(String productId) async {
-    final current = state.requireValue;
-    final item =
-        current.items.firstWhere((i) => i.productId == productId);
-    final next = current.copyWith(
-      items: current.items.where((i) => i.productId != productId).toList(),
-      total: current.total - (item.price * item.quantity),
-    );
-    state = AsyncData(next);
-    await _cartRepository.persistCart(next);
+    _pending = _pending.then((_) async {
+      final current = state.requireValue;
+      final item = current.items.firstWhere((i) => i.productId == productId);
+      final updatedItems =
+          current.items.where((i) => i.productId != productId).toList();
+      final nextTotal = updatedItems.fold<double>(
+        0.0,
+        (s, i) => s + i.price * i.quantity,
+      );
+      final next = current.copyWith(items: updatedItems, total: nextTotal);
+
+      state = AsyncData(next);
+      await _cartRepository.persistCart(next);
+    });
+    await _pending;
   }
 
   Future<void> incrementQuantity(String productId) async {
-    final item = state.requireValue.items
-        .firstWhere((i) => i.productId == productId);
+    _pending = _pending.then((_) async {
+      final current = state.requireValue;
+      final item = current.items.firstWhere((i) => i.productId == productId);
 
-    await _cartRepository.persistCart(state.requireValue);
+      final updatedItems =
+          current.items
+              .map(
+                (i) =>
+                    i.productId == productId
+                        ? i.copyWith(quantity: i.quantity + 1)
+                        : i,
+              )
+              .toList();
+      final nextTotal = updatedItems.fold<double>(
+        0.0,
+        (s, i) => s + i.price * i.quantity,
+      );
 
-    state = AsyncData(state.requireValue.copyWith(
-      items: state.requireValue.items
-          .map((i) => i.productId == productId
-              ? i.copyWith(quantity: item.quantity + 1)
-              : i)
-          .toList(),
-    ));
+      final next = current.copyWith(items: updatedItems, total: nextTotal);
+      state = AsyncData(next);
+      await _cartRepository.persistCart(next);
+    });
+    await _pending;
   }
 
   Future<void> decrementQuantity(String productId) async {
-    final current = state.requireValue;
-    final item = current.items.firstWhere((i) => i.productId == productId);
+    _pending = _pending.then((_) async {
+      final current = state.requireValue;
+      final item = current.items.firstWhere((i) => i.productId == productId);
 
-    if (item.quantity <= 1) {
-      await removeItem(productId);
-      return;
-    }
+      if (item.quantity <= 1) {
+        // reuse removeItem which handles persistence
+        await removeItem(productId);
+        return;
+      }
 
-    state = AsyncData(current.copyWith(
-      items: current.items
-          .map((i) => i.productId == productId
-              ? i.copyWith(quantity: i.quantity - 1)
-              : i)
-          .toList(),
-    ));
-    await _cartRepository.persistCart(current);
+      final updatedItems =
+          current.items
+              .map(
+                (i) =>
+                    i.productId == productId
+                        ? i.copyWith(quantity: i.quantity - 1)
+                        : i,
+              )
+              .toList();
+      final nextTotal = updatedItems.fold<double>(
+        0.0,
+        (s, i) => s + i.price * i.quantity,
+      );
+
+      final next = current.copyWith(items: updatedItems, total: nextTotal);
+      state = AsyncData(next);
+      await _cartRepository.persistCart(next);
+    });
+    await _pending;
   }
 }
